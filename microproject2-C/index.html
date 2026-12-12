@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VESIT Central Library</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Top Crimson Header -->
+  <header class="topbar">
+    <div class="brand-area">
+      <div class="logo-card">
+        <img src="ves_logo.png" alt="V.E.S. Logo" class="ves-logo" />
+      </div>
+      <div class="title-block">
+        <h1>VESIT CENTRAL LIBRARY</h1>
+        <p>Vivekanand Education Society's Institute of Technology</p>
+      </div>
+    </div>
+
+    <div class="header-controls">
+      <div class="stats-pill" id="libraryStats">
+        <span class="stat-label">Listed Books:</span>
+        <strong id="totalTitles">0</strong> Titles (<strong id="totalCopies">0</strong> Copies)
+      </div>
+      <button type="button" class="theme-btn" id="adminAuthBtn" onclick="handleAdminBtnClick()">
+        Admin Login
+      </button>
+      <button type="button" class="theme-btn secondary-outline" id="themeToggle" aria-label="Toggle color theme">
+        Dark Mode
+      </button>
+    </div>
+  </header>
+
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="panel-header">
+        <h2>Admin Authentication</h2>
+        <button type="button" class="btn small danger" onclick="closeLoginModal()">X</button>
+      </div>
+      <p class="hint">Log in to manage book inventory, issues, returns, and overdue records.</p>
+      <form onsubmit="submitAdminLogin(event)" class="card-form">
+        <div class="form-group">
+          <label for="adminUser">Admin Username</label>
+          <input type="text" id="adminUser" required placeholder="admin" />
+        </div>
+        <div class="form-group">
+          <label for="adminPass">Password</label>
+          <input type="password" id="adminPass" required placeholder="••••••••" />
+        </div>
+        <button type="submit" class="btn primary">Unlock Admin Controls</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="layout">
+    <!-- Left Navigation Sidebar -->
+    <nav class="sidebar" aria-label="Library Sections">
+      <div class="nav-section-label">PUBLIC / STUDENT</div>
+      <button class="nav-item active" data-tab="search">1. Search & Catalog</button>
+      <button class="nav-item" data-tab="my-books">2. My Borrowed Books</button>
+      <button class="nav-item" data-tab="ai-recommend">3. AI Book Advisor</button>
+
+      <!-- Admin-Only Section (Hidden until logged in) -->
+      <div id="adminNavGroup" class="hidden">
+        <div class="nav-section-label admin-label">ADMIN CONTROLS</div>
+        <button class="nav-item" data-tab="issue">4. Issue Book</button>
+        <button class="nav-item" data-tab="renew-return">5. Renew & Return</button>
+        <button class="nav-item" data-tab="add">6. Add Book</button>
+        <button class="nav-item" data-tab="delete">7. Delete Book</button>
+        <button class="nav-item" data-tab="overdue">8. Overdue Books</button>
+      </div>
+    </nav>
+
+    <!-- Dynamic Panel Content -->
+    <main class="content">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- SECTION 1: PUBLIC HOME PAGE (Search + Listed Books Visible) -->
+      <section id="tab-search" class="panel active">
+        <div class="panel-header">
+          <h2>Library Book Catalog & Search</h2>
+          <button type="button" class="btn secondary small" onclick="searchBooks()">Refresh List</button>
+        </div>
+        <p class="hint">Browse all listed books below or filter by Title, Author, or Shelf Location (Column/Row).</p>
+        <div class="form-row inline">
+          <input type="text" id="searchQuery" oninput="searchBooks()" placeholder="Search by book name, author, or location (e.g., Let Us C, A/1)..." />
+          <button type="button" class="btn primary" onclick="searchBooks()">Search</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Book ID</th>
+                <th>Book Name</th>
+                <th>Author</th>
+                <th>Location (Col/Row)</th>
+                <th>Available / Total</th>
+              </tr>
+            </thead>
+            <tbody id="searchResultsBody">
+              <tr><td colspan="5" class="empty">Loading library catalog...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 2: PUBLIC STUDENT BORROWED BOOKS CHECK -->
+      <section id="tab-my-books" class="panel">
+        <h2>My Borrowed Books & Due Dates</h2>
+        <p class="hint">Enter your Student ID to view books currently issued to you and their return due dates.</p>
+        <div class="form-row inline">
+          <input type="text" id="publicStudentId" placeholder="Enter your Student ID (e.g., D2A-27)..." />
+          <button type="button" class="btn primary" onclick="loadPublicStudentBooks()">Check My Books</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Book Name (ID)</th>
+                <th>Location</th>
+                <th>Date of Issue</th>
+                <th>Due Date</th>
+              </tr>
+            </thead>
+            <tbody id="publicStudentBody">
+              <tr><td colspan="5" class="empty">Enter your Student ID above to check your borrowed books.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3: AI BOOK RECOMMENDATION (Groq API) -->
+      <section id="tab-ai-recommend" class="panel">
+        <h2>AI Book Recommendation (Powered by Groq)</h2>
+        <p class="hint">Describe what you are studying or building. AI will inspect live SQLite availability and recommend matching books with their rack location.</p>
+        <div class="form-row inline">
+          <input type="text" id="aiPromptInput" placeholder="e.g., I need a book to master pointers and memory in C..." />
+          <button type="button" class="btn primary" id="aiAskBtn" onclick="askAiRecommendation()">Ask AI</button>
+        </div>
+        <div id="aiResponseBox" class="ai-box hidden"></div>
+      </section>
+
+      <!-- SECTION 4: ADMIN - ISSUE -->
+      <section id="tab-issue" class="panel">
+        <h2>Issue Book to Student</h2>
+        <form id="issueForm" class="card-form" onsubmit="handleIssue(event)">
+          <div class="form-group">
+            <label for="issueStudentId">Student ID</label>
+            <input type="text" id="issueStudentId" required placeholder="e.g., D2A-27" />
+          </div>
+          <div class="form-group">
+            <label for="issueBookId">Book ID</label>
+            <input type="number" id="issueBookId" required min="1" placeholder="e.g., 101" />
+          </div>
+          <div class="form-group">
+            <label for="issueDateAuto">Date of Issue (Automatic)</label>
+            <input type="text" id="issueDateAuto" readonly />
+          </div>
+          <button type="submit" class="btn primary">Issue Book</button>
+        </form>
+      </section>
+
+      <!-- SECTION 5: ADMIN - RENEW & RETURN -->
+      <section id="tab-renew-return" class="panel">
+        <h2>Admin: Renew & Return</h2>
+        <div class="form-row inline">
+          <input type="text" id="rrStudentId" placeholder="Enter Student ID..." />
+          <button type="button" class="btn primary" onclick="loadStudentIssued()">Check Live Books</button>
+        </div>
+
+        <h3 class="subhead">Active Issued Books</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Book Name (ID)</th>
+                <th>Location</th>
+                <th>Date of Issue</th>
+                <th>Due Date</th>
+                <th>Renew</th>
+                <th>Return</th>
+              </tr>
+            </thead>
+            <tbody id="studentIssuedBody">
+              <tr><td colspan="7" class="empty">Enter a Student ID to manage active issued books.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 6: ADMIN - ADD BOOK -->
+      <section id="tab-add" class="panel">
+        <h2>Add / Update Books in Catalog</h2>
+        <form id="addForm" class="card-form" onsubmit="handleAddBook(event)">
+          <div class="form-group">
+            <label for="addBookId">Book ID</label>
+            <div class="inline">
+              <input type="number" id="addBookId" required min="1" placeholder="Enter Book ID" oninput="checkAddBookId()" />
+              <button type="button" class="btn secondary" onclick="checkAddBookId()">Check ID</button>
+            </div>
+          </div>
+
+          <div id="addStatusBox" class="status-banner hidden"></div>
+
+          <div id="addDynamicFields" class="hidden">
+            <div class="form-group">
+              <label for="addBookName">Book Name</label>
+              <input type="text" id="addBookName" required placeholder="Enter Book Name" />
+            </div>
+            <div class="form-group">
+              <label for="addAuthor">Author</label>
+              <input type="text" id="addAuthor" required placeholder="Enter Author Name" />
+            </div>
+            <div class="form-group">
+              <label for="addLocation">Shelf Location (Column/Row)</label>
+              <input type="text" id="addLocation" required placeholder="e.g., A/3, C/2, D/2" />
+            </div>
+            <div class="form-group hidden" id="existingUnitsRow">
+              <label>Current Stock (Available / Total)</label>
+              <input type="text" id="addCurrentStock" readonly />
+            </div>
+            <div class="form-group">
+              <label for="addUnits">Additional Units</label>
+              <input type="number" id="addUnits" required min="1" placeholder="Number of copies to add" />
+            </div>
+            <button type="submit" class="btn primary" id="addSubmitBtn">List Book</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- SECTION 7: ADMIN - DELETE BOOK -->
+      <section id="tab-delete" class="panel">
+        <h2>Delete Book Copies</h2>
+        <form id="deleteForm" class="card-form" onsubmit="handleDeleteBook(event)">
+          <div class="form-group">
+            <label for="delBookId">Book ID</label>
+            <div class="inline">
+              <input type="number" id="delBookId" required min="1" placeholder="Enter Book ID" oninput="checkDeleteBookId()" />
+              <button type="button" class="btn secondary" onclick="checkDeleteBookId()">Find Book</button>
+            </div>
+          </div>
+
+          <div id="delInfoBox" class="status-banner hidden"></div>
+
+          <div id="delFields" class="hidden">
+            <div class="form-group">
+              <label for="delCopies">No. of Copies to Delete</label>
+              <input type="number" id="delCopies" required min="1" placeholder="Enter copies to remove" />
+            </div>
+            <button type="submit" class="btn danger">Delete</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- SECTION 8: ADMIN - OVERDUE -->
+      <section id="tab-overdue" class="panel">
+        <div class="panel-header">
+          <h2>List of Overdue Books (> 14 Days)</h2>
+          <button type="button" class="btn secondary" onclick="loadOverdue()">Refresh</button>
+        </div>
+        <p class="hint">Sorted starting with the largest number of days since issue.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Student ID</th>
+                <th>Book Name</th>
+                <th>Location</th>
+                <th>Days Held</th>
+              </tr>
+            </thead>
+            <tbody id="overdueBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    let adminToken = sessionStorage.getItem("vesit_admin_token") || "";
+
+    document.addEventListener("DOMContentLoaded", () => {
+      const today = new Date().toISOString().split("T")[0];
+      document.getElementById("issueDateAuto").value = today;
+      updateAdminUI();
+      refreshStats();
+      searchBooks();
+    });
+
+    // Theme Switcher
+    const themeBtn = document.getElementById("themeToggle");
+    themeBtn.addEventListener("click", () => {
+      const html = document.documentElement;
+      const isDark = html.getAttribute("data-theme") === "dark";
+      html.setAttribute("data-theme", isDark ? "light" : "dark");
+      themeBtn.textContent = isDark ? "Dark Mode" : "Light Mode";
+    });
+
+    // Sidebar Navigation
+    function switchTab(tabName) {
+      document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+      const btn = document.querySelector(`.nav-item[data-tab="${tabName}"]`);
+      if (btn) btn.classList.add("active");
+      document.getElementById("tab-" + tabName).classList.add("active");
+
+      if (tabName === "search") searchBooks();
+      if (tabName === "overdue") loadOverdue();
+    }
+
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+    });
+
+    // Admin Login / Logout Flow
+    function handleAdminBtnClick() {
+      if (adminToken) {
+        adminToken = "";
+        sessionStorage.removeItem("vesit_admin_token");
+        updateAdminUI();
+        switchTab("search");
+        showToast("Logged out of Admin mode.");
+      } else {
+        document.getElementById("loginModal").classList.remove("hidden");
+      }
+    }
+
+    function closeLoginModal() {
+      document.getElementById("loginModal").classList.add("hidden");
+    }
+
+    async function submitAdminLogin(e) {
+      e.preventDefault();
+      const body = new URLSearchParams({
+        username: document.getElementById("adminUser").value.trim(),
+        password: document.getElementById("adminPass").value.trim()
+      });
+      const res = await fetch("/api/login", { method: "POST", body });
+      const data = await res.json();
+      if (data.ok) {
+        adminToken = data.token;
+        sessionStorage.setItem("vesit_admin_token", adminToken);
+        closeLoginModal();
+        updateAdminUI();
+        showToast(data.message);
+      } else {
+        showToast(data.message, true);
+      }
+    }
+
+    function updateAdminUI() {
+      const authBtn = document.getElementById("adminAuthBtn");
+      const adminGroup = document.getElementById("adminNavGroup");
+      if (adminToken) {
+        authBtn.textContent = "Admin Logout";
+        authBtn.classList.add("logged-in");
+        adminGroup.classList.remove("hidden");
+      } else {
+        authBtn.textContent = "Admin Login";
+        authBtn.classList.remove("logged-in");
+        adminGroup.classList.add("hidden");
+      }
+    }
+
+    function adminHeaders() {
+      return { "X-Admin-Token": adminToken };
+    }
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.className = "toast " + (isError ? "error" : "success");
+      setTimeout(() => toast.classList.add("hidden"), 4500);
+    }
+
+    async function refreshStats() {
+      const res = await fetch("/api/stats");
+      const data = await res.json();
+      document.getElementById("totalTitles").textContent = data.titles;
+      document.getElementById("totalCopies").textContent = data.copies;
+    }
+
+    // 1. Public Home: Search & Listed Books
+    async function searchBooks() {
+      const q = document.getElementById("searchQuery").value.trim();
+      const res = await fetch("/api/search?q=" + encodeURIComponent(q));
+      const list = await res.json();
+      const tbody = document.getElementById("searchResultsBody");
+
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">No matching books found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map((b) => `
+        <tr>
+          <td><strong>${b.id}</strong></td>
+          <td>${escapeHtml(b.name)}</td>
+          <td>${escapeHtml(b.author)}</td>
+          <td><span class="loc-pill">${escapeHtml(b.location)}</span></td>
+          <td><span class="badge ${b.available > 0 ? "ok" : "out"}">${b.available} / ${b.total}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    // 2. Public Student Borrowed Books
+    async function loadPublicStudentBooks() {
+      const sid = document.getElementById("publicStudentId").value.trim();
+      if (!sid) return showToast("Please enter your Student ID.", true);
+
+      const res = await fetch("/api/student_books?student_id=" + encodeURIComponent(sid));
+      const list = await res.json();
+      const tbody = document.getElementById("publicStudentBody");
+
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">No active books borrowed under this Student ID.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map((item, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(item.book_name)} (ID: ${item.book_id})</td>
+          <td><span class="loc-pill">${escapeHtml(item.location)}</span></td>
+          <td>${item.issue_date}</td>
+          <td><strong>${item.due_date}</strong></td>
+        </tr>
+      `).join("");
+    }
+
+    // 3. AI Book Recommendation
+    async function askAiRecommendation() {
+      const prompt = document.getElementById("aiPromptInput").value.trim();
+      if (!prompt) return showToast("Enter a topic or question first.", true);
+
+      const btn = document.getElementById("aiAskBtn");
+      const box = document.getElementById("aiResponseBox");
+      btn.disabled = true;
+      btn.textContent = "Thinking...";
+      box.classList.remove("hidden");
+      box.textContent = "Scanning available library catalog and consulting Groq AI...";
+
+      const res = await fetch("/api/recommend", {
+        method: "POST",
+        body: new URLSearchParams({ prompt })
+      });
+      const data = await res.json();
+      btn.disabled = false;
+      btn.textContent = "Ask AI";
+      box.textContent = data.ok ? data.recommendation : data.message;
+    }
+
+    // 4. Admin: Issue Book
+    async function handleIssue(e) {
+      e.preventDefault();
+      const body = new URLSearchParams({
+        student_id: document.getElementById("issueStudentId").value.trim(),
+        book_id: document.getElementById("issueBookId").value.trim()
+      });
+      const res = await fetch("/api/issue", { method: "POST", headers: adminHeaders(), body });
+      const data = await res.json();
+      showToast(data.message, !data.ok);
+      if (data.ok) {
+        document.getElementById("issueBookId").value = "";
+        refreshStats();
+      }
+    }
+
+    // 5. Admin: Renew & Return
+    async function loadStudentIssued() {
+      const sid = document.getElementById("rrStudentId").value.trim();
+      if (!sid) return showToast("Please enter a Student ID.", true);
+
+      const res = await fetch("/api/student_books?student_id=" + encodeURIComponent(sid));
+      const list = await res.json();
+      const tbody = document.getElementById("studentIssuedBody");
+
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">No active books issued to this Student ID.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map((item, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(item.book_name)} (ID: ${item.book_id})</td>
+          <td><span class="loc-pill">${escapeHtml(item.location)}</span></td>
+          <td>${item.issue_date}</td>
+          <td>${item.due_date}</td>
+          <td><button class="btn small secondary" onclick="renewBook(${item.issue_id})">Renew</button></td>
+          <td><button class="btn small primary" onclick="returnBook(${item.issue_id})">Return</button></td>
+        </tr>
+      `).join("");
+    }
+
+    async function renewBook(issueId) {
+      const res = await fetch("/api/renew", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: new URLSearchParams({ issue_id: issueId })
+      });
+      const data = await res.json();
+      showToast(data.message, !data.ok);
+      loadStudentIssued();
+    }
+
+    async function returnBook(issueId) {
+      const res = await fetch("/api/return", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: new URLSearchParams({ issue_id: issueId })
+      });
+      const data = await res.json();
+      showToast(data.message, !data.ok);
+      loadStudentIssued();
+      refreshStats();
+    }
+
+    // 6. Admin: Add Book
+    async function checkAddBookId() {
+      const id = document.getElementById("addBookId").value.trim();
+      const statusBox = document.getElementById("addStatusBox");
+      const fields = document.getElementById("addDynamicFields");
+      const existingRow = document.getElementById("existingUnitsRow");
+
+      if (!id) {
+        statusBox.classList.add("hidden");
+        fields.classList.add("hidden");
+        return;
+      }
+
+      const res = await fetch("/api/book?id=" + encodeURIComponent(id));
+      const data = await res.json();
+
+      statusBox.classList.remove("hidden");
+      fields.classList.remove("hidden");
+
+      if (data.found) {
+        statusBox.textContent = "Book ID Already Exists: YES (Adding more units to existing title)";
+        statusBox.className = "status-banner info";
+        document.getElementById("addBookName").value = data.name;
+        document.getElementById("addBookName").readOnly = true;
+        document.getElementById("addAuthor").value = data.author;
+        document.getElementById("addAuthor").readOnly = true;
+        document.getElementById("addLocation").value = data.location;
+        document.getElementById("addCurrentStock").value = `${data.available} / ${data.total}`;
+        existingRow.classList.remove("hidden");
+        document.getElementById("addSubmitBtn").textContent = "Add Copies";
+      } else {
+        statusBox.textContent = "Book ID Already Exists: NO (Enter details to list new book)";
+        statusBox.className = "status-banner warn";
+        document.getElementById("addBookName").value = "";
+        document.getElementById("addBookName").readOnly = false;
+        document.getElementById("addAuthor").value = "";
+        document.getElementById("addAuthor").readOnly = false;
+        document.getElementById("addLocation").value = "";
+        existingRow.classList.add("hidden");
+        document.getElementById("addSubmitBtn").textContent = "List New Book";
+      }
+    }
+
+    async function handleAddBook(e) {
+      e.preventDefault();
+      const body = new URLSearchParams({
+        id: document.getElementById("addBookId").value.trim(),
+        name: document.getElementById("addBookName").value.trim(),
+        author: document.getElementById("addAuthor").value.trim(),
+        location: document.getElementById("addLocation").value.trim().toUpperCase(),
+        units: document.getElementById("addUnits").value.trim()
+      });
+      const res = await fetch("/api/add", { method: "POST", headers: adminHeaders(), body });
+      const data = await res.json();
+      showToast(data.message, !data.ok);
+      if (data.ok) {
+        document.getElementById("addUnits").value = "";
+        checkAddBookId();
+        refreshStats();
+      }
+    }
+
+    // 7. Admin: Delete Book
+    async function checkDeleteBookId() {
+      const id = document.getElementById("delBookId").value.trim();
+      const infoBox = document.getElementById("delInfoBox");
+      const delFields = document.getElementById("delFields");
+
+      if (!id) {
+        infoBox.classList.add("hidden");
+        delFields.classList.add("hidden");
+        return;
+      }
+
+      const res = await fetch("/api/book?id=" + encodeURIComponent(id));
+      const data = await res.json();
+      infoBox.classList.remove("hidden");
+
+      if (data.found) {
+        infoBox.className = "status-banner info";
+        infoBox.textContent = `Book: "${data.name}" (${data.location}) — Copies: ${data.available} / ${data.total}`;
+        delFields.classList.remove("hidden");
+      } else {
+        infoBox.className = "status-banner warn";
+        infoBox.textContent = "No book found with this Book ID.";
+        delFields.classList.add("hidden");
+      }
+    }
+
+    async function handleDeleteBook(e) {
+      e.preventDefault();
+      const body = new URLSearchParams({
+        id: document.getElementById("delBookId").value.trim(),
+        copies: document.getElementById("delCopies").value.trim()
+      });
+      const res = await fetch("/api/delete", { method: "POST", headers: adminHeaders(), body });
+      const data = await res.json();
+      showToast(data.message, !data.ok);
+      if (data.ok) {
+        document.getElementById("delCopies").value = "";
+        checkDeleteBookId();
+        refreshStats();
+      }
+    }
+
+    // 8. Admin: Overdue
+    async function loadOverdue() {
+      const res = await fetch("/api/overdue", { headers: adminHeaders() });
+      const list = await res.json();
+      const tbody = document.getElementById("overdueBody");
+
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">No overdue books (> 14 days) right now.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map((item, idx) => `
+        <tr>
+          <td><strong>#${idx + 1}</strong></td>
+          <td>${escapeHtml(item.student_id)}</td>
+          <td>${escapeHtml(item.book_name)}</td>
+          <td><span class="loc-pill">${escapeHtml(item.location)}</span></td>
+          <td><span class="badge out">${item.days} days</span></td>
+        </tr>
+      `).join("");
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement("div");
+      div.textContent = str ?? "";
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
